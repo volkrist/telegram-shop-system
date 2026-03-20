@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:16
+    container_name: telegram-shop-db
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  admin:
+    build:
+      context: ./admin
+    container_name: telegram-shop-admin
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      - db
+    ports:
+      - "${ADMIN_PORT}:8000"
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py runserver 0.0.0.0:8000"
+
+  bot:
+    build:
+      context: ./bot
+    container_name: telegram-shop-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      - admin
+    command: python -m app.main
+
+  webapp:
+    build:
+      context: ./webapp
+    container_name: telegram-shop-webapp
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      - admin
+    ports:
+      - "${WEBAPP_PORT}:3000"
+
+volumes:
+  postgres_data:
