@@ -7,8 +7,9 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
 
+from app.config import settings
 from app.keyboards.inline import required_channels_keyboard
-from app.keyboards.reply import share_phone_keyboard
+from app.keyboards.reply import main_menu_keyboard, share_phone_keyboard
 from app.services.api import api_client
 
 
@@ -30,13 +31,13 @@ async def cmd_start(message: Message, state: FSMContext, customer: dict | None =
 
     if not phone_number:
         await message.answer(
-            "Hi! To complete registration, please share your phone number.",
+            "Привет! Чтобы завершить регистрацию, поделитесь номером телефона.",
             reply_markup=share_phone_keyboard(),
         )
     else:
         await message.answer(
-            "Welcome back! You are already registered.",
-            reply_markup=ReplyKeyboardRemove(),
+            "Добро пожаловать в магазин.",
+            reply_markup=main_menu_keyboard(settings.webapp_url),
         )
 
 
@@ -67,7 +68,10 @@ async def handle_contact(message: Message) -> None:
         await message.answer("Temporary server issue. Please try again in a moment.")
         return
 
-    await message.answer("Registration completed.", reply_markup=ReplyKeyboardRemove())
+    await message.answer(
+        "Регистрация завершена. Можешь открыть магазин.",
+        reply_markup=main_menu_keyboard(settings.webapp_url),
+    )
 
 
 @router.callback_query(F.data == "check_subscription")

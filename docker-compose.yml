@@ -43,14 +43,19 @@ services:
   webapp:
     build:
       context: ./webapp
+      args:
+        NEXT_PUBLIC_DJANGO_ORIGIN: http://localhost:8000
+        API_PROXY_TARGET: http://admin:8000
     container_name: telegram-shop-webapp
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      API_PROXY_TARGET: http://admin:8000
     depends_on:
       - admin
     ports:
-      - "${WEBAPP_PORT}:3000"
+      - "${WEBAPP_PORT:-3000}:3000"
 
 volumes:
   postgres_data:

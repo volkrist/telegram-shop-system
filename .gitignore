@@ -22,8 +22,9 @@ admin/media/
 admin/staticfiles/
 *.sqlite3
 
-# Node
+# Node / Next.js
 webapp/node_modules/
+webapp/.next/
 npm-debug.log*
 
 # OS / IDE

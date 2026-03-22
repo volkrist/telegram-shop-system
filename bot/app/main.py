@@ -11,6 +11,7 @@ from app.handlers import cart as cart_handlers
 from app.handlers import catalog as catalog_handlers
 from app.handlers import checkout as checkout_handlers
 from app.handlers import faq as faq_handlers
+from app.handlers import menu as menu_handlers
 from app.handlers import start as start_handlers
 from app.handlers.broadcasts import send_broadcasts
 from app.handlers.cart import cmd_cart
@@ -54,6 +55,7 @@ async def main() -> None:
     dp.include_router(faq_handlers.router)
     dp.include_router(cart_handlers.router)
     dp.include_router(checkout_handlers.router)
+    dp.include_router(menu_handlers.router)
     dp.include_router(start_handlers.router)
 
     await set_commands(bot)

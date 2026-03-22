@@ -1,31 +1,34 @@
-from django.urls import path
+from django.urls import re_path
 
 from . import views
 
+# Optional trailing slash: Next.js proxy may call /api/foo without slash (Django APPEND_SLASH would 301-loop).
 urlpatterns = [
     # catalog
-    path("categories/", views.get_categories),
-    path("products/", views.get_products),
-    path("products/<int:product_id>/", views.get_product_detail),
+    re_path(r"^categories/?$", views.get_categories),
+    re_path(r"^products/?$", views.get_products),
+    re_path(r"^products/(?P<product_id>\d+)/?$", views.get_product_detail),
     # cart
-    path("cart/<int:telegram_id>/", views.get_cart),
-    path("cart/add/", views.add_to_cart),
-    path("cart/update/", views.update_cart_item),
-    path("cart/remove/", views.remove_from_cart),
-    path("cart/clear/", views.clear_cart),
+    re_path(r"^cart/(?P<telegram_id>\d+)/?$", views.get_cart),
+    re_path(r"^cart/add/?$", views.add_to_cart),
+    re_path(r"^cart/update/?$", views.update_cart_item),
+    re_path(r"^cart/remove/?$", views.remove_from_cart),
+    re_path(r"^cart/clear/?$", views.clear_cart),
     # orders
-    path("orders/create/", views.create_order),
+    re_path(r"^orders/create/?$", views.create_order),
     # faq
-    path("faq/", views.get_faq),
+    re_path(r"^faq/?$", views.get_faq),
     # settings
-    path("settings/", views.get_settings),
-    path("required-channels/", views.get_required_channels),
+    re_path(r"^settings/?$", views.get_settings),
+    re_path(r"^required-channels/?$", views.get_required_channels),
     # broadcasts
-    path("broadcasts/pending/", views.get_pending_broadcasts),
-    path("broadcasts/<int:broadcast_id>/mark-sent/", views.mark_broadcast_sent),
+    re_path(r"^broadcasts/pending/?$", views.get_pending_broadcasts),
+    re_path(
+        r"^broadcasts/(?P<broadcast_id>\d+)/mark-sent/?$",
+        views.mark_broadcast_sent,
+    ),
     # customers
-    path("customers/upsert/", views.upsert_customer),
-    path("customers/", views.get_customers),
-    path("customers/<int:telegram_id>/", views.get_customer),
+    re_path(r"^customers/upsert/?$", views.upsert_customer),
+    re_path(r"^customers/?$", views.get_customers),
+    re_path(r"^customers/(?P<telegram_id>\d+)/?$", views.get_customer),
 ]
-

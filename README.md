@@ -15,7 +15,39 @@
 
 5. Откройте в браузере:
    - Django admin: <http://localhost:8000/admin/>
-   - WebApp: <http://localhost:3000>
+   - WebApp: <http://localhost:3000> (или порт из `WEBAPP_PORT` в `.env`)
+
+### WebApp (Next.js)
+
+- В `.env` задай **`WEBAPP_URL`** — публичный **https** URL WebApp (ngrok / прод). Тогда после `/start` и регистрации в боте появится reply-кнопка **«Открыть магазин»**. Пустой `WEBAPP_URL` — кнопки WebApp нет, остаются «Каталог», «Корзина», «FAQ».
+- Каталог, поиск, фильтр по корневым категориям, корзина (add / ± / remove / clear) через **тот же Django API**, что и бот.
+- Запросы из браузера идут на **тот же origin**, что и Next (`/api/...`), а **rewrite** в `webapp/next.config.mjs` проксирует их на Django (`API_PROXY_TARGET`, в compose для контейнера: `http://admin:8000`).
+- Картинки товаров приходят с Django как `/media/...` — в браузере они собираются с **`NEXT_PUBLIC_DJANGO_ORIGIN`** (в Docker build передаётся `build.args`; для хоста по умолчанию `http://localhost:8000`).
+- **Telegram user id**: внутри Telegram WebApp берётся из `Telegram.WebApp.initDataUnsafe.user.id`. Локально без Telegram: **`?tg_id=ВАШ_ID`** в URL или `NEXT_PUBLIC_DEV_TELEGRAM_ID` в `webapp/.env.local`.
+- **Checkout в WebApp**: форма имя + телефон → `POST /api/orders/create/`. После успеха корзина на бэкенде уже пустая; страница перезагружает корзину и показывает экран «Заказ оформлен».
+
+  **Тело запроса (как в Django сейчас):**
+
+  ```json
+  {
+    "telegram_id": 123456789,
+    "name": "Alex",
+    "phone": "+821012345678"
+  }
+  ```
+
+  Поле имени можно передать и как `"full_name"` вместо `"name"`. Опционально: `"address"` (по умолчанию на бэкенде `"—"`). Успешный ответ: `{"order_id": 42}`. Ошибки: `{"error": "..."}` (например `Customer not found`, `Cart empty`).
+
+- Локальная разработка:
+
+  ```bash
+  cd webapp
+  copy .env.example .env.local   # задайте при необходимости NEXT_PUBLIC_DJANGO_ORIGIN и DEV id
+  npm install
+  npm run dev
+  ```
+
+  Убедитесь, что Django слушает `http://127.0.0.1:8000`, либо задайте `API_PROXY_TARGET` в окружении перед `npm run dev` (PowerShell: `$env:API_PROXY_TARGET="http://127.0.0.1:8000"`).
 
 ## Что проверить в Telegram (чеклист)
 
