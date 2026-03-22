@@ -57,3 +57,43 @@ export type CustomerProfile = {
   name?: string | null;
   phone?: string | null;
 };
+
+export type ValidateInitResponse = {
+  ok: boolean;
+  telegram_id: number | null;
+  auth_date?: number;
+  start_param?: string | null;
+  user?: {
+    id?: number;
+    first_name?: string;
+    last_name?: string;
+    username?: string;
+  };
+  error?: string;
+};
+
+export type OrderStatus =
+  | "new"
+  | "pending_payment"
+  | "paid"
+  | "processing"
+  | "shipped"
+  | "completed"
+  | "canceled";
+
+export type OrderItemSummary = {
+  id: number;
+  product_id?: number | null;
+  product_name: string;
+  price: string;
+  quantity: number;
+  line_total: string;
+};
+
+export type OrderSummary = {
+  id: number;
+  status: OrderStatus;
+  created_at: string;
+  total: string;
+  items: OrderItemSummary[];
+};

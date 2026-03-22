@@ -1,4 +1,10 @@
+import io
+
+import openpyxl
 from django.contrib import admin
+from django.db.models import Sum
+from django.http import HttpResponse
+
 from .models import (
     BotSettings,
     Broadcast,
@@ -13,13 +19,93 @@ from .models import (
     RequiredChannel,
     UpdateLog,
 )
+from .services.telegram_notify import send_telegram_message
+
+
+def export_paid_orders_xlsx(modeladmin, request, queryset):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Paid Orders"
+
+    ws.append(
+        [
+            "Order ID",
+            "Telegram ID",
+            "Customer",
+            "Phone",
+            "Status",
+            "Total",
+            "Created At",
+        ],
+    )
+
+    paid_orders = queryset.filter(status=Order.OrderStatus.PAID).select_related("customer")
+
+    for order in paid_orders:
+        customer_name = " ".join(
+            part
+            for part in [
+                order.customer.first_name,
+                order.customer.last_name,
+            ]
+            if part
+        ).strip()
+
+        ws.append(
+            [
+                order.id,
+                order.customer.telegram_id,
+                customer_name,
+                order.phone_number or order.customer.phone_number,
+                order.status,
+                str(order.total_amount),
+                order.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+            ],
+        )
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    response = HttpResponse(
+        buf.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = 'attachment; filename="paid_orders.xlsx"'
+    return response
+
+
+export_paid_orders_xlsx.short_description = "Экспорт оплаченных заказов в Excel"
+
+
+class CustomerOrderInline(admin.TabularInline):
+    model = Order
+    extra = 0
+    fields = ("id", "status", "total_amount", "created_at")
+    readonly_fields = ("id", "status", "total_amount", "created_at")
+    can_delete = False
+    show_change_link = True
 
 
 @admin.register(Customer)
 class CustomerAdmin(admin.ModelAdmin):
-    list_display = ("id", "telegram_id", "username", "first_name", "last_name", "phone_number", "is_blocked")
+    list_display = (
+        "telegram_id",
+        "username",
+        "first_name",
+        "last_name",
+        "phone_number",
+        "orders_count",
+        "orders_total",
+        "created_at",
+    )
     list_filter = ("is_blocked", "created_at")
-    search_fields = ("telegram_id", "username", "first_name", "last_name", "phone_number")
+    search_fields = (
+        "telegram_id",
+        "username",
+        "first_name",
+        "last_name",
+        "phone_number",
+    )
     ordering = ("-created_at",)
     readonly_fields = ("created_at", "updated_at")
     fieldsets = (
@@ -27,6 +113,15 @@ class CustomerAdmin(admin.ModelAdmin):
         ("Profile", {"fields": ("first_name", "last_name", "phone_number", "is_blocked")}),
         ("Meta", {"fields": ("created_at", "updated_at")}),
     )
+    inlines = (CustomerOrderInline,)
+
+    @admin.display(description="Кол-во заказов")
+    def orders_count(self, obj):
+        return obj.orders.count()
+
+    @admin.display(description="Сумма заказов")
+    def orders_total(self, obj):
+        return obj.orders.aggregate(total_sum=Sum("total_amount"))["total_sum"] or 0
 
 
 @admin.register(Category)
@@ -95,6 +190,7 @@ class OrderAdmin(admin.ModelAdmin):
     autocomplete_fields = ("customer",)
     readonly_fields = ("created_at", "updated_at")
     actions = (
+        export_paid_orders_xlsx,
         "mark_pending_payment",
         "mark_paid",
         "mark_processing",
@@ -108,6 +204,27 @@ class OrderAdmin(admin.ModelAdmin):
         ("Meta", {"fields": ("created_at", "updated_at")}),
     )
     inlines = (OrderItemInline,)
+
+    def save_model(self, request, obj, form, change):
+        old_status = None
+
+        if change and obj.pk:
+            old = Order.objects.filter(pk=obj.pk).select_related("customer").first()
+            if old:
+                old_status = old.status
+
+        super().save_model(request, obj, form, change)
+
+        if change and old_status and old_status != obj.status:
+            customer = obj.customer
+            if customer and customer.telegram_id:
+                send_telegram_message(
+                    chat_id=customer.telegram_id,
+                    text=(
+                        f"Статус вашего заказа №{obj.id} изменён.\n"
+                        f"Новый статус: {obj.get_status_display()}"
+                    ),
+                )
 
     @admin.action(description="Set status: Pending payment")
     def mark_pending_payment(self, request, queryset):
@@ -136,9 +253,16 @@ class OrderAdmin(admin.ModelAdmin):
 
 @admin.register(FAQ)
 class FAQAdmin(admin.ModelAdmin):
-    list_display = ("id", "question", "is_active", "is_popular", "sort_order", "updated_at")
+    list_display = (
+        "question",
+        "is_active",
+        "is_popular",
+        "sort_order",
+        "created_at",
+    )
     list_filter = ("is_active", "is_popular")
     search_fields = ("question", "answer")
+    list_editable = ("is_active", "is_popular", "sort_order")
     ordering = ("sort_order", "id")
     readonly_fields = ("created_at", "updated_at")
     fieldsets = (
@@ -150,7 +274,15 @@ class FAQAdmin(admin.ModelAdmin):
 
 @admin.register(Broadcast)
 class BroadcastAdmin(admin.ModelAdmin):
-    list_display = ("id", "title", "status", "sent_count", "error_count", "created_at")
+    list_display = (
+        "id",
+        "text_preview",
+        "has_image",
+        "status",
+        "sent_count",
+        "error_count",
+        "created_at",
+    )
     list_filter = ("status", "created_at")
     search_fields = ("title", "text")
     ordering = ("-created_at",)
@@ -160,6 +292,15 @@ class BroadcastAdmin(admin.ModelAdmin):
         ("State", {"fields": ("status", "sent_count", "error_count")}),
         ("Meta", {"fields": ("created_at", "updated_at")}),
     )
+
+    @admin.display(description="Текст")
+    def text_preview(self, obj):
+        text = obj.text or ""
+        return text[:60] + ("…" if len(text) > 60 else "")
+
+    @admin.display(description="Картинка", boolean=True)
+    def has_image(self, obj):
+        return bool(obj.image)
 
 
 @admin.register(BotSettings)
@@ -200,7 +341,7 @@ class UpdateLogAdmin(admin.ModelAdmin):
     list_filter = ("update_type", "created_at")
     search_fields = ("telegram_id", "update_type")
     ordering = ("-created_at",)
-    readonly_fields = ("telegram_id", "update_type", "created_at")
+    readonly_fields = ("telegram_id", "update_type", "payload", "created_at")
 
     def has_add_permission(self, request):
         return False

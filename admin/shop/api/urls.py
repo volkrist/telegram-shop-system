@@ -16,6 +16,20 @@ urlpatterns = [
     re_path(r"^cart/clear/?$", views.clear_cart),
     # orders
     re_path(r"^orders/create/?$", views.create_order),
+    re_path(
+        r"^orders/customer/(?P<telegram_id>\d+)/?$",
+        views.list_customer_orders,
+    ),
+    re_path(
+        r"^orders/(?P<order_id>\d+)/mark-paid/?$",
+        views.order_mark_paid,
+    ),
+    re_path(
+        r"^orders/(?P<order_id>\d+)/admin-status/?$",
+        views.order_admin_set_status,
+    ),
+    re_path(r"^orders/admin/active/?$", views.admin_active_orders),
+    re_path(r"^webapp/validate-init/?$", views.validate_webapp_init),
     # faq
     re_path(r"^faq/?$", views.get_faq),
     # settings
@@ -31,4 +45,5 @@ urlpatterns = [
     re_path(r"^customers/upsert/?$", views.upsert_customer),
     re_path(r"^customers/?$", views.get_customers),
     re_path(r"^customers/(?P<telegram_id>\d+)/?$", views.get_customer),
+    re_path(r"^update-logs/create/?$", views.create_update_log),
 ]

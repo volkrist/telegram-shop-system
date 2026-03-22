@@ -53,12 +53,13 @@ async def cmd_cart(message: Message, state: FSMContext) -> None:
         return
 
     try:
-        items = await api_client.get_cart(user.id)
+        data = await api_client.get_cart(user.id)
     except Exception as exc:
         logging.exception("get_cart failed for %s: %s", user.id, exc)
         await message.answer("Could not load cart. Try again later.")
         return
 
+    items = data.get("items") or []
     await message.answer(
         _format_cart(items),
         reply_markup=build_cart_keyboard(items),
@@ -78,10 +79,12 @@ async def cart_action(
     tg_id = user.id
 
     try:
-        items = await api_client.get_cart(tg_id)
+        data = await api_client.get_cart(tg_id)
     except httpx.HTTPError:
         await callback.answer("Could not load cart.", show_alert=True)
         return
+
+    items = data.get("items") or []
 
     target = next(
         (i for i in items if int(i["product_id"]) == callback_data.product_id),
@@ -107,11 +110,12 @@ async def cart_action(
         elif callback_data.action == "remove":
             await api_client.remove_from_cart(callback_data.product_id, tg_id)
 
-        items = await api_client.get_cart(tg_id)
+        data = await api_client.get_cart(tg_id)
     except httpx.HTTPError:
         await callback.answer("Could not update cart.", show_alert=True)
         return
 
+    items = data.get("items") or []
     await callback.message.edit_text(
         _format_cart(items),
         reply_markup=build_cart_keyboard(items),

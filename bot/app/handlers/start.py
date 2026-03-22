@@ -4,6 +4,7 @@ import logging
 
 import httpx
 from aiogram import F, Router
+from aiogram.filters.command import CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
 
@@ -16,10 +17,16 @@ from app.services.api import api_client
 router = Router()
 
 
-async def cmd_start(message: Message, state: FSMContext, customer: dict | None = None) -> None:
+async def cmd_start(
+    message: Message,
+    state: FSMContext,
+    command: CommandObject,
+    customer: dict | None = None,
+) -> None:
     await state.clear()
     customer = customer or {}
     phone_number = (customer.get("phone_number") or "").strip()
+    start_param = (command.args or "").strip()
 
     if not phone_number and message.from_user:
         try:
@@ -29,16 +36,30 @@ async def cmd_start(message: Message, state: FSMContext, customer: dict | None =
         if fresh:
             phone_number = (fresh.get("phone_number") or "").strip()
 
+    async def send_product_deeplink() -> None:
+        if not start_param.startswith("product_") or not message.from_user:
+            return
+        try:
+            product_id = int(start_param.split("_", 1)[1])
+            product = await api_client.get_product(product_id)
+            if product:
+                text = f"{product['name']}\nЦена: {product['price']}"
+                await message.answer(text)
+        except (ValueError, IndexError, httpx.HTTPError):
+            logging.exception("Deep link product_%s failed", start_param)
+
     if not phone_number:
         await message.answer(
             "Привет! Чтобы завершить регистрацию, поделитесь номером телефона.",
             reply_markup=share_phone_keyboard(),
         )
+        await send_product_deeplink()
     else:
         await message.answer(
             "Добро пожаловать в магазин.",
             reply_markup=main_menu_keyboard(settings.webapp_url),
         )
+        await send_product_deeplink()
 
 
 @router.message(F.contact)

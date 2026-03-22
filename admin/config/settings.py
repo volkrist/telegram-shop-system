@@ -68,3 +68,6 @@ MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+BOT_TOKEN = os.getenv("BOT_TOKEN", "")
+TELEGRAM_WEBAPP_AUTH_MAX_AGE = int(os.getenv("TELEGRAM_WEBAPP_AUTH_MAX_AGE", "86400"))

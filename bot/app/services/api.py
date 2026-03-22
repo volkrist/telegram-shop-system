@@ -73,9 +73,8 @@ class ApiClient:
     async def get_settings(self) -> dict[str, Any]:
         return await self._get("/settings/")
 
-    async def get_faq(self, query: str | None = None) -> list[dict[str, Any]]:
-        params: dict[str, Any] | None = {"query": query} if query else None
-        data = await self._get("/faq/", params=params)
+    async def get_faq(self, query: str = "") -> list[dict[str, Any]]:
+        data = await self._get("/faq/", params={"query": query})
         items = data.get("items", [])
         return items if isinstance(items, list) else []
 
@@ -116,10 +115,9 @@ class ApiClient:
             },
         )
 
-    async def get_cart(self, telegram_id: int) -> list[dict[str, Any]]:
-        data = await self._get(f"/cart/{telegram_id}/")
-        items = data.get("items", [])
-        return items if isinstance(items, list) else []
+    async def get_cart(self, telegram_id: int) -> dict[str, Any]:
+        """Полный ответ API: items, total."""
+        return await self._get(f"/cart/{telegram_id}/")
 
     async def update_cart(self, product_id: int, telegram_id: int, quantity: int) -> None:
         await self._post(
@@ -148,13 +146,39 @@ class ApiClient:
         telegram_id: int,
         name: str,
         phone: str,
+        address: str | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "telegram_id": telegram_id,
+            "name": name,
+            "phone": phone,
+        }
+        if address is not None:
+            payload["address"] = address
+        return await self._post("/orders/create/", payload)
+
+    async def list_customer_orders(self, telegram_id: int) -> list[dict[str, Any]]:
+        data = await self._get(f"/orders/customer/{telegram_id}/")
+        items = data.get("items", [])
+        return items if isinstance(items, list) else []
+
+    async def mark_order_paid(self, order_id: int, telegram_id: int) -> dict[str, Any]:
+        return await self._post(
+            f"/orders/{order_id}/mark-paid/",
+            {"telegram_id": telegram_id},
+        )
+
+    async def admin_set_order_status(
+        self,
+        order_id: int,
+        status: str,
+        admin_telegram_id: int,
     ) -> dict[str, Any]:
         return await self._post(
-            "/orders/create/",
+            f"/orders/{order_id}/admin-status/",
             {
-                "telegram_id": telegram_id,
-                "name": name,
-                "phone": phone,
+                "status": status,
+                "admin_telegram_id": admin_telegram_id,
             },
         )
 
@@ -163,13 +187,49 @@ class ApiClient:
         items = data.get("items", [])
         return items if isinstance(items, list) else []
 
+    async def get_all_customers(self) -> list[dict[str, Any]]:
+        return await self.get_customers()
+
     async def get_pending_broadcasts(self) -> list[dict[str, Any]]:
         data = await self._get("/broadcasts/pending/")
         items = data.get("items", [])
         return items if isinstance(items, list) else []
 
-    async def mark_broadcast_sent(self, broadcast_id: int) -> None:
-        await self._post(f"/broadcasts/{broadcast_id}/mark-sent/", {})
+    async def mark_broadcast_sent(
+        self,
+        broadcast_id: int,
+        *,
+        sent_count: int = 0,
+        error_count: int = 0,
+    ) -> dict[str, Any]:
+        return await self._post(
+            f"/broadcasts/{broadcast_id}/mark-sent/",
+            {
+                "sent_count": sent_count,
+                "error_count": error_count,
+            },
+        )
+
+    async def create_update_log(
+        self,
+        telegram_id: int,
+        update_type: str,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/update-logs/create/",
+            {
+                "telegram_id": telegram_id,
+                "update_type": update_type,
+                "payload": payload or {},
+            },
+        )
+
+    async def admin_get_active_orders(self, admin_telegram_id: int) -> dict[str, Any]:
+        return await self._get(
+            "/orders/admin/active/",
+            params={"admin_telegram_id": admin_telegram_id},
+        )
 
 
 api_client = ApiClient(settings.api_base_url)

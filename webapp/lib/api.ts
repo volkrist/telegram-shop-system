@@ -4,7 +4,9 @@ import type {
   CreateOrderPayload,
   CreateOrderResponse,
   CustomerProfile,
+  OrderSummary,
   Product,
+  ValidateInitResponse,
 } from "./types";
 
 const API_PREFIX = "/api";
@@ -160,4 +162,24 @@ export async function createOrder(
       phone: payload.phone,
     }),
   });
+}
+
+export async function validateTelegramInitData(
+  initData: string,
+): Promise<ValidateInitResponse> {
+  return apiFetch<ValidateInitResponse>("/webapp/validate-init/", {
+    method: "POST",
+    body: JSON.stringify({
+      init_data: initData,
+    }),
+  });
+}
+
+export async function fetchCustomerOrders(
+  telegramId: number,
+): Promise<OrderSummary[]> {
+  const data = await apiFetch<{ items: OrderSummary[] }>(
+    `/orders/customer/${telegramId}/`,
+  );
+  return data.items ?? [];
 }

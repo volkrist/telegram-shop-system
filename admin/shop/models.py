@@ -80,13 +80,13 @@ class CartItem(models.Model):
 
 class Order(models.Model):
     class OrderStatus(models.TextChoices):
-        NEW = "new", "New"
-        PENDING_PAYMENT = "pending_payment", "Pending payment"
-        PAID = "paid", "Paid"
-        PROCESSING = "processing", "Processing"
-        SHIPPED = "shipped", "Shipped"
-        COMPLETED = "completed", "Completed"
-        CANCELED = "canceled", "Canceled"
+        NEW = "new", "Новый"
+        PENDING_PAYMENT = "pending_payment", "Ожидает оплаты"
+        PAID = "paid", "Оплачен"
+        PROCESSING = "processing", "В обработке"
+        SHIPPED = "shipped", "Отправлен"
+        COMPLETED = "completed", "Завершён"
+        CANCELED = "canceled", "Отменён"
 
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="orders")
     full_name = models.CharField(max_length=255)
@@ -189,12 +189,13 @@ class RequiredChannel(models.Model):
 
 
 class UpdateLog(models.Model):
-    telegram_id = models.BigIntegerField()
-    update_type = models.CharField(max_length=100)
+    telegram_id = models.BigIntegerField(db_index=True)
+    update_type = models.CharField(max_length=64, db_index=True)
+    payload = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ("-created_at",)
 
     def __str__(self):
-        return f"{self.telegram_id} - {self.update_type}"
+        return f"{self.telegram_id} | {self.update_type} | {self.created_at}"

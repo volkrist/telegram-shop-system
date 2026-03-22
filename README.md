@@ -1,94 +1,272 @@
-# Telegram Shop MVP
+# Telegram Shop System
 
-Компактный MVP: Django (admin + API), Aiogram 3 бот, Next.js webapp, PostgreSQL, Docker.
+Telegram-бот + Telegram WebApp + Django Admin + PostgreSQL.
 
-## Быстрый старт
+Проект — система магазина внутри Telegram: бот, WebApp-интерфейс, административная панель и REST API.
 
-1. Скопируйте окружение: `copy .env.example .env` (Windows) или `cp .env.example .env`
-2. Укажите в `.env`: `BOT_TOKEN`, `API_BASE_URL=http://admin:8000/api`. Для тестов без реальной подписки на канал из seed: `SUBSCRIPTION_CHECK=false`.
-3. Запуск: `docker compose up --build`
-4. Демо-данные в БД (один раз, идемпотентно):
+Пользователь может просматривать каталог, работать с корзиной, оформлять заказ, «оплатить» (заглушка), получать уведомления о статусе заказа. Администратор управляет товарами, заказами, рассылками, FAQ и настройками через Django Admin.
 
-   ```bash
-   docker compose exec admin python manage.py seed_data
-   ```
+---
 
-5. Откройте в браузере:
-   - Django admin: <http://localhost:8000/admin/>
-   - WebApp: <http://localhost:3000> (или порт из `WEBAPP_PORT` в `.env`)
+## Перед сдачей (чеклист)
 
-### WebApp (Next.js)
+Убедитесь, что в **README** есть: как запустить, `docker compose`, переменные окружения, структура проекта, архитектура.
 
-- В `.env` задай **`WEBAPP_URL`** — публичный **https** URL WebApp (ngrok / прод). Тогда после `/start` и регистрации в боте появится reply-кнопка **«Открыть магазин»**. Пустой `WEBAPP_URL` — кнопки WebApp нет, остаются «Каталог», «Корзина», «FAQ».
-- Каталог, поиск, фильтр по корневым категориям, корзина (add / ± / remove / clear) через **тот же Django API**, что и бот.
-- Запросы из браузера идут на **тот же origin**, что и Next (`/api/...`), а **rewrite** в `webapp/next.config.mjs` проксирует их на Django (`API_PROXY_TARGET`, в compose для контейнера: `http://admin:8000`).
-- Картинки товаров приходят с Django как `/media/...` — в браузере они собираются с **`NEXT_PUBLIC_DJANGO_ORIGIN`** (в Docker build передаётся `build.args`; для хоста по умолчанию `http://localhost:8000`).
-- **Telegram user id**: внутри Telegram WebApp берётся из `Telegram.WebApp.initDataUnsafe.user.id`. Локально без Telegram: **`?tg_id=ВАШ_ID`** в URL или `NEXT_PUBLIC_DEV_TELEGRAM_ID` в `webapp/.env.local`.
-- **Checkout в WebApp**: форма имя + телефон → `POST /api/orders/create/`. После успеха корзина на бэкенде уже пустая; страница перезагружает корзину и показывает экран «Заказ оформлен».
+В **админке** доступны разделы: **Bot settings**, **FAQ**, **Broadcast** (и остальной каталог/заказы/клиенты).
 
-  **Тело запроса (как в Django сейчас):**
+Рекомендуется проверить вручную:
 
-  ```json
-  {
-    "telegram_id": 123456789,
-    "name": "Alex",
-    "phone": "+821012345678"
-  }
-  ```
+| Проверка | Что сделать |
+|----------|-------------|
+| FAQ | У нескольких записей выставить **is_popular** = True (для пустого inline-запроса) |
+| Bot settings | Заполнить **admin_chat_id** (числовой Telegram ID админа) |
+| WebApp | Задать **WEBAPP_URL** (HTTPS, ngrok/прод) — в боте появится кнопка «Открыть магазин» |
+| Checkout | Пройти сценарий в боте (FSM) и/или в WebApp |
+| Уведомления | Сменить статус заказа в админке — клиенту приходит сообщение в Telegram |
+| Excel | В списке заказов — действие **«Экспорт оплаченных заказов в Excel»** |
+| Рассылка | Broadcast в статусе **Ready**, команда **`/send_broadcasts`** с аккаунта админа |
+| UpdateLog | После действий в боте в админке появляются записи **Update log** |
 
-  Поле имени можно передать и как `"full_name"` вместо `"name"`. Опционально: `"address"` (по умолчанию на бэкенде `"—"`). Успешный ответ: `{"order_id": 42}`. Ошибки: `{"error": "..."}` (например `Customer not found`, `Cart empty`).
+---
 
-- Локальная разработка:
+## Архитектура проекта
 
-  ```bash
-  cd webapp
-  copy .env.example .env.local   # задайте при необходимости NEXT_PUBLIC_DJANGO_ORIGIN и DEV id
-  npm install
-  npm run dev
-  ```
+Проект разделён на **три независимых сервиса**:
 
-  Убедитесь, что Django слушает `http://127.0.0.1:8000`, либо задайте `API_PROXY_TARGET` в окружении перед `npm run dev` (PowerShell: `$env:API_PROXY_TARGET="http://127.0.0.1:8000"`).
+| Сервис | Назначение |
+|--------|------------|
+| **admin** | Django Admin, REST API, ORM, PostgreSQL |
+| **bot** | Telegram-бот (Aiogram 3), только HTTP к API |
+| **webapp** | Telegram WebApp (Next.js / React) |
 
-## Что проверить в Telegram (чеклист)
+Сервисы поднимаются через **docker compose** и общаются по **HTTP** (бот и WebApp не подключаются к БД напрямую).
 
-Используйте бота с **`BOT_TOKEN` из `.env`**, с которым поднят сервис `bot` (`docker compose up`).
+### Почему выбрана такая архитектура
 
-1. **`/start`** — регистрация, при необходимости номер телефона и подписка на каналы из seed.
-2. **`/catalog`** — корневые категории; подкатегории или список товаров; пагинация; карточка товара; **Add to cart**.
-3. **`/cart`** — когда в корзине есть товары: строки с ➕/➖/❌, **Clear cart**, кнопка **Checkout** (при пустой корзине кнопки Checkout нет — сначала добавьте товар из `/catalog`).
-4. **Checkout** — ввод имени → ввод телефона → сообщение **Order created** / **Order ID: …**
-5. Снова **`/cart`** — **пусто** (корзина очищена бэкендом при создании заказа).
+- **Разделение ответственности:** Django — данные, админка и API; бот — сценарии Telegram; WebApp — UI магазина.
+- **Бот и WebApp не ходят в БД напрямую** — один источник правды в API, проще сопровождать и тестировать.
+- **Сервисы можно развивать независимо** при стабильном контракте API.
+- **Запуск одной командой** — `docker compose up`.
+- **Без лишнего усложнения** — монолитный Django + отдельные лёгкие клиенты.
 
-### Уведомление админу о заказе
+### Общая схема работы
 
-1. В боте отправь **`/id`** — придёт твой числовой Telegram ID.
-2. В Django admin: **Bot settings** → поле **`admin_chat_id`** → вставь это число → сохрани.
-3. Напиши боту **`/start`** с этого аккаунта (иначе бот не сможет слать тебе личные сообщения).
-4. После успешного checkout админ получит текст вида `New order #…`, позиции и total.
+```
+Telegram User
+      │
+      ▼
+   Telegram Bot ──────────► API (Django)
+                                  │
+                                  ▼
+                             PostgreSQL
+                                  ▲
+                                  │
+ Telegram WebApp ──────────► API (Django)
+```
 
-### Inline FAQ (любой чат)
+---
 
-1. В [@BotFather](https://t.me/BotFather) для бота включи **Inline mode**: `/setinline` → выбери бота → **Enable** → placeholder, например `Search FAQ`.
-2. В **любом чате** в поле ввода (где пишешь сообщение) набери `@username_твоего_бота`, **пробел**, затем запрос (например `order` или `delivery`).
-3. **Не нажимай «Отправить» / Enter.** Подождите панель **над клавиатурой** со списком результатов и **тапни по пункту** — так вставляется ответ FAQ. Если ты отправил строку как обычное сообщение в чат, inline-меню **не появится** — это ожидаемое поведение Telegram.
+## Основной функционал
 
-### Рассылки (broadcasts)
+### Telegram Bot
 
-1. В Django admin создай **Broadcast**: заголовок и текст; статус выставь **Ready** (в очередь попадают только **Ready**, не **Draft**).
-2. У клиентов в БД должен быть `telegram_id` (обычно после **`/start`** и регистрации). Заблокированные (`is_blocked`) в список рассылки не попадают.
-3. С аккаунта, чей Telegram ID совпадает с **`admin_chat_id`**, в боте выполни **`/send_broadcasts`** — бот заберёт pending-рассылки из API, отправит текст всем клиентам (ошибки по отдельным чатам пропускает), пометит рассылку как **Sent**.
+- Регистрация пользователя (контакт / телефон в профиле)
+- Проверка подписки на каналы (middleware, список из админки)
+- Каталог (категории, товары, карточка, media group, WebApp-кнопка)
+- Корзина (+/−, удаление, очистка, checkout)
+- Оформление заказа (FSM: ФИО → адрес → подтверждение; телефон из профиля; заглушка оплаты; кнопка «Я оплатил(а)»)
+- Уведомления о смене статуса (из админки и из админ-чата)
+- FAQ через **inline query** (пустой запрос — популярные вопросы)
+- Рассылки (текст + картинка, фоновая отправка, учёт sent/errors)
+- Команда **`/active_orders`** для администратора
+- Логирование апдейтов (**UpdateLog** через API)
+- Middleware регистрации клиента на **message** и **callback_query**
 
-API (для отладки): `GET /api/customers/`, `GET /api/broadcasts/pending/`, `POST /api/broadcasts/<id>/mark-sent/`.
+### Команды бота
 
-Если **`admin_chat_id` пусто** — уведомление не шлётся; ошибка отправки **не отменяет** заказ (смотри логи контейнера `bot`).
+| Команда | Описание |
+|---------|----------|
+| `/start` | Регистрация |
+| `/catalog` | Каталог |
+| `/cart` | Корзина |
+| `/orders` | Мои заказы |
+| `/faq` | Подсказка по inline FAQ |
+| `/help` | Справка |
+| `/id` | Ваш Telegram ID (для настройки админки) |
+| `/active_orders` | Активные заказы (только админ) |
+| `/send_broadcasts` | Отправить рассылки (только админ) |
 
-Если **`/catalog`** отвечает «Catalog is empty» — в БД нет категорий: выполните `seed_data` (см. выше) или добавьте данные через Django admin.
+Команды также видны в меню бота (**set_my_commands**).
 
-## Сервисы
+### Каталог и deep link
 
-| Сервис | Роль |
-|--------|------|
-| `admin` | Django, ORM, admin, REST API |
-| `bot` | Aiogram 3, только HTTP к API |
-| `webapp` | Next.js (заглушка / дальнейшая доработка) |
-| `db` | PostgreSQL |
+- Категории / подкатегории, пагинация, карточка товара, добавление в корзину, открытие WebApp.
+- Deep link: `https://t.me/<bot_username>?start=product_<id>` — открытие товара после `/start`.
+
+### Корзина
+
+Список позиций, итог, изменение количества, удаление строки, очистка, переход к оформлению заказа.
+
+### Оформление заказа (бот, FSM)
+
+1. ФИО получателя  
+2. Адрес доставки  
+3. Подтверждение (**ДА**) с отображением телефона из профиля  
+4. Создание заказа, статус **pending_payment**  
+5. Кнопка **«Я оплатил(а)»**  
+
+### Статусы заказа
+
+| Статус | Описание |
+|--------|----------|
+| `new` | Новый |
+| `pending_payment` | Ожидает оплаты |
+| `paid` | Оплачен |
+| `processing` | В обработке |
+| `shipped` | Отправлен |
+| `completed` | Завершён |
+| `canceled` | Отменён |
+
+При изменении статуса в Django Admin пользователю уходит уведомление в Telegram (если настроен **BOT_TOKEN** на стороне Django).
+
+### FAQ (inline)
+
+1. В [@BotFather](https://t.me/BotFather) включите для бота **Inline mode** (`/setinline`).
+2. В любом чате: `@имя_бота` + опционально текст запроса.
+3. **Пустой запрос** — в выдаче популярные вопросы (**is_popular=True** в админке).
+4. С текстом — поиск по подстроке в вопросе.
+5. Выбор результата вставляет ответ в чат.
+
+### Рассылки
+
+- Создание в админке: текст, опционально изображение, статусы **draft → ready → sent**.
+- Отправка командой **`/send_broadcasts`** (аккаунт = **admin_chat_id**); обработка **в фоне** (`asyncio.create_task`).
+- В админке у рассылки отображаются **sent_count** и **error_count**.
+
+### Telegram WebApp
+
+- Каталог, поиск, фильтр по категориям, карточка, корзина, оформление заказа.
+- Интеграция: проверка **initData** на backend, **themeParams**, **BackButton**, **MainButton**.
+- Запросы к тем же эндпоинтам API, что и у бота (в Docker Next проксирует `/api` на Django).
+
+### Django Admin
+
+| Раздел | Возможности |
+|--------|-------------|
+| **Каталог** | Категории (вложенность), товары, несколько фото, фильтры и поиск |
+| **Клиенты** | Список, inline история заказов, количество заказов и сумма |
+| **Заказы** | Фильтры, позиции заказа, смена статуса, уведомление клиенту, экспорт оплаченных в **Excel** |
+| **FAQ** | CRUD, **is_active** / **is_popular** / **sort_order** (в т.ч. с списка) |
+| **Broadcast** | Текст, картинка, статусы, счётчики отправки |
+| **Bot settings** | Название магазина, **admin_chat_id**, текст поддержки |
+| **Required channels** | Каналы обязательной подписки |
+| **Update log** | Просмотр логов апдейтов (telegram_id, тип, payload, время) |
+
+### Технологии
+
+| Компонент | Технология |
+|-----------|------------|
+| Backend | Django 5 |
+| Bot | Aiogram 3 |
+| WebApp | Next.js / React |
+| БД | PostgreSQL |
+| HTTP-клиент бота | httpx |
+| Excel | openpyxl |
+| Контейнеры | Docker Compose |
+
+---
+
+## Запуск проекта
+
+### 1. Переменные окружения
+
+Скопируйте пример и подставьте секреты:
+
+```bash
+cp .env.example .env
+# Windows: copy .env.example .env
+```
+
+Минимально важно:
+
+| Переменная | Назначение |
+|------------|------------|
+| `POSTGRES_*` | База данных |
+| `BOT_TOKEN` | Токен бота от BotFather |
+| `API_BASE_URL` | Для бота: `http://admin:8000/api` (в Docker) |
+| `WEBAPP_URL` | Публичный **HTTPS** URL WebApp для кнопки в боте (ngrok/прод); пусто — без кнопки WebApp |
+| `SUBSCRIPTION_CHECK` | `false` — не проверять подписку (удобно для локального теста) |
+
+**admin_chat_id** задаётся в **Django Admin → Bot settings** (не через отдельную переменную в текущем `.env.example`). Узнать свой ID: команда **`/id`** в боте.
+
+### 2. Запуск
+
+```bash
+docker compose up --build -d
+```
+
+Сервис **admin** при старте выполняет **`migrate`** (см. `docker-compose.yml`), затем `runserver`.
+
+### 3. Суперпользователь (если ещё не создан)
+
+```bash
+docker compose exec admin python manage.py createsuperuser
+```
+
+Либо используйте значения из `.env.example` (`DJANGO_SUPERUSER_*`), если у вас настроен автосоздающий скрипт при первом деплое.
+
+### 4. Демо-данные (опционально)
+
+```bash
+docker compose exec admin python manage.py seed_data
+```
+
+### 5. Админка и WebApp
+
+- Админка: **http://localhost:8000/admin** (порт см. `ADMIN_PORT` в `.env`, по умолчанию как в compose).
+- WebApp: **http://localhost:3000** или порт из **`WEBAPP_PORT`**.
+
+---
+
+## Структура проекта
+
+Корень репозитория (где лежит `docker-compose.yml`):
+
+```
+.
+├── admin/           # Django: приложение shop, API, миграции
+├── bot/             # Aiogram 3, app/main.py
+├── webapp/          # Next.js WebApp
+├── docker-compose.yml
+├── .env.example
+└── README.md
+```
+
+---
+
+## Полезные команды
+
+```bash
+# Логи
+docker compose logs -f bot
+docker compose logs -f admin
+
+# Только пересборка/рестарт сервиса
+docker compose up --build -d admin
+docker compose restart bot
+```
+
+---
+
+## Локальная разработка WebApp без Docker
+
+```bash
+cd webapp
+cp .env.example .env.local   # Windows: copy
+npm install
+npm run dev
+```
+
+Укажите **`API_PROXY_TARGET`** на ваш Django (например `http://127.0.0.1:8000`), если API не в Docker.
+
+Подробности прокси и **`NEXT_PUBLIC_DJANGO_ORIGIN`** для картинок — в `webapp/next.config.mjs` и `.env.example` в каталоге `webapp/`.
